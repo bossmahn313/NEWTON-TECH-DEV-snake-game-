@@ -1,0 +1,491 @@
+
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8" />
+<title>Snake — Matrix + Skin Color</title>
+<meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no">
+<style>
+  :root{
+    --neon:#00ff00;
+    --bg:#000;
+  }
+  html,body{
+    height:100%;
+    margin:0;
+    background:var(--bg);
+    font-family: Inter, Arial, sans-serif;
+    -webkit-tap-highlight-color: transparent;
+  }
+
+  /* centered container */
+  .wrap{
+    height:100%;
+    display:flex;
+    align-items:center;
+    justify-content:center;
+    gap:18px;
+    flex-direction:column;
+    padding:18px;
+    box-sizing:border-box;
+  }
+
+  /* stacked canvases */
+  .stage{
+    position:relative;
+    width:640px;       /* change this to make the box bigger/smaller */
+    height:640px;
+    max-width:96vw;
+    max-height:96vh;
+    border-radius:16px;
+    box-shadow: 0 8px 40px rgba(0,255,0,0.06), inset 0 0 20px rgba(0,255,0,0.03);
+    overflow:hidden;
+  }
+
+  canvas{
+    position:absolute;
+    top:0;
+    left:0;
+    width:100%;
+    height:100%;
+    display:block;
+    image-rendering: pixelated;
+  }
+
+  /* UI controls */
+  .controls{
+    display:flex;
+    gap:12px;
+    align-items:center;
+    color:#dfe;
+  }
+
+  .panel{
+    background: rgba(0,0,0,0.45);
+    border: 1px solid rgba(0,255,0,0.12);
+    padding:10px 12px;
+    border-radius:10px;
+    display:flex;
+    gap:8px;
+    align-items:center;
+  }
+
+  label{font-size:14px;color:#dfe}
+  input[type="color"]{
+    width:44px;height:36px;border-radius:6px;border:0;padding:0;margin:0;
+    -webkit-appearance:none;background:none;
+  }
+  button{
+    background:linear-gradient(180deg, rgba(0,255,0,0.12), rgba(0,255,0,0.06));
+    color:#dfe;
+    border: 1px solid rgba(0,255,0,0.12);
+    padding:8px 12px;border-radius:8px;font-weight:600;cursor:pointer;
+  }
+  button:active{ transform: translateY(1px) }
+
+  /* game-over modal */
+  #game-over-box{
+    position:absolute;
+    inset:0;
+    display:flex;
+    align-items:center;
+    justify-content:center;
+    pointer-events:none;
+  }
+  #game-over-inner{
+    pointer-events:auto;
+    background: rgba(0,0,0,0.86);
+    border:2px solid var(--neon);
+    padding:22px 28px;
+    border-radius:12px;
+    text-align:center;
+    color:#eaffea;
+    box-shadow:0 12px 40px rgba(0,255,0,0.06);
+  }
+  #game-over-inner h2{ margin:0 0 8px 0; font-size:28px; letter-spacing:2px }
+  #game-over-inner p{ margin:0 0 14px 0; opacity:0.9 }
+
+  /* touch controls (mobile) */
+  #touch-controls{
+    position:absolute;
+    bottom:16px;
+    left:50%;
+    transform:translateX(-50%);
+    z-index:60;
+    display:flex;
+    flex-direction:column;
+    gap:12px;
+    align-items:center;
+    pointer-events:auto;
+  }
+  .btn{
+    width:72px;height:72px;border-radius:14px;
+    display:inline-grid;place-items:center;
+    font-size:28px;color:#dfe;border:2px solid rgba(0,255,0,0.12);
+    background:rgba(0,0,0,0.35);
+    backdrop-filter: blur(4px);
+  }
+  .btn:active{ background: rgba(0,255,0,0.14) }
+
+  /* small responsive tweaks */
+  @media (max-width:700px){
+    .stage{ width:92vw;height:92vw }
+    .btn{ width:60px;height:60px;font-size:24px }
+  }
+</style>
+</head>
+<body>
+  <div class="wrap">
+    <div class="controls">
+      <div class="panel">
+        <label for="skinColor">Snake skin</label>
+        <input id="skinColor" type="color" value="#00ff66">
+        <button id="randSkin">Random</button>
+      </div>
+
+      <div class="panel">
+        <label for="speed">Speed</label>
+        <select id="speed">
+          <option value="140">Slow</option>
+          <option value="110" selected>Normal</option>
+          <option value="80">Fast</option>
+          <option value="50">Very Fast</option>
+        </select>
+        <button id="restart" style="margin-left:8px">Restart</button>
+      </div>
+    </div>
+
+    <div class="stage" id="stage">
+      <!-- background matrix canvas -->
+      <canvas id="bg" width="640" height="640" style="z-index:10"></canvas>
+      <!-- game canvas -->
+      <canvas id="gc" width="640" height="640" style="z-index:20"></canvas>
+
+      <!-- game over overlay -->
+      <div id="game-over-box" style="z-index:90;display:none">
+        <div id="game-over-inner">
+          <h2>GAME OVER</h2>
+          <p id="scoreText">Score: 0</p>
+          <div style="display:flex;gap:8px;justify-content:center">
+            <button id="tryAgain">Try Again</button>
+            <button id="menuRestart">Restart</button>
+          </div>
+        </div>
+      </div>
+
+      <!-- touch controls (mobile) -->
+      <div id="touch-controls" style="z-index:95;pointer-events:auto">
+        <button class="btn" id="btn-up">▲</button>
+        <div style="display:flex;gap:12px;justify-content:center">
+          <button class="btn" id="btn-left">◀</button>
+          <button class="btn" id="btn-down">▼</button>
+          <button class="btn" id="btn-right">▶</button>
+        </div>
+      </div>
+    </div>
+  </div>
+
+<script>
+/* -------------------------
+   Matrix background layer
+   ------------------------- */
+const bgCanvas = document.getElementById('bg');
+const bgCtx = bgCanvas.getContext('2d');
+
+let bgW = bgCanvas.width;
+let bgH = bgCanvas.height;
+
+// choose characters for the Matrix rain
+const matrixChars = 'アァカサタナハマヤャラワガザダバパイィキシチニヒミリヰギジヂビピウゥクスツヌフムユュルグズヅブプエェケセテネヘメレゲゼデベペオォコソトノホモヨョロゴゾドボポ0123456789';
+
+const fontSize = 14;
+const columns = Math.floor(bgW / fontSize);
+const drops = new Array(columns).fill(0);
+for (let i=0;i<columns;i++) drops[i] = Math.random() * bgH / fontSize;
+
+// draw loop for the matrix effect
+function drawMatrix(){
+  // translucent black to create fading trails
+  bgCtx.fillStyle = 'rgba(0,0,0,0.15)';
+  bgCtx.fillRect(0,0,bgW,bgH);
+
+  bgCtx.font = fontSize + 'px monospace';
+
+  for (let i=0;i<columns;i++){
+    const text = matrixChars.charAt(Math.floor(Math.random() * matrixChars.length));
+    const x = i * fontSize;
+    const y = drops[i] * fontSize;
+
+    // bright neon for head
+    bgCtx.fillStyle = 'rgba(180,255,180,0.95)';
+    bgCtx.fillText(text, x, y);
+
+    drops[i]++;
+    if (drops[i] * fontSize > bgH && Math.random() > 0.975) {
+      drops[i] = 0;
+    }
+  }
+}
+
+/* -------------------------
+   Game layer (snake)
+   ------------------------- */
+const canvas = document.getElementById('gc');
+const ctx = canvas.getContext('2d');
+
+const stage = document.getElementById('stage');
+
+let size = 20;                     // number of tiles per side
+let canvasSize = canvas.width;     // square canvas
+let tile = canvasSize / size;     // tile size (px)
+
+// game state
+let snake = [{x: Math.floor(size/2), y: Math.floor(size/2)}];
+let dir = {x:0,y:0};
+let fruit = {x: Math.floor(Math.random()*size), y: Math.floor(Math.random()*size)};
+let gameOver = false;
+let score = 0;
+let intervalId = null;
+let tick = 120; // ms per step (changed by speed select)
+let skinColor = document.getElementById('skinColor').value || '#00ff66';
+
+// util: draw rounded rect
+function roundedRect(ctx, x, y, w, h, r){
+  const min = Math.min(w,h)/2;
+  if (r>min) r=min;
+  ctx.beginPath();
+  ctx.moveTo(x+r,y);
+  ctx.arcTo(x+w,y,x+w,y+h,r);
+  ctx.arcTo(x+w,y+h,x,y+h,r);
+  ctx.arcTo(x,y+h,x,y,r);
+  ctx.arcTo(x,y,x+w,y,r);
+  ctx.closePath();
+  ctx.fill();
+}
+
+// spawn fruit in free position
+function spawnFruit(){
+  let tries = 0;
+  while(true){
+    const fx = Math.floor(Math.random()*size);
+    const fy = Math.floor(Math.random()*size);
+    let collide = snake.some(s => s.x===fx && s.y===fy);
+    if (!collide){
+      fruit.x = fx; fruit.y = fy; break;
+    }
+    if (++tries > 200) break;
+  }
+}
+
+// draw entire frame (matrix is drawn separately)
+function render(){
+  // dark overlay slightly to help snake pop
+  ctx.clearRect(0,0,canvasSize,canvasSize);
+  ctx.fillStyle = 'rgba(0,0,0,0.18)';
+  ctx.fillRect(0,0,canvasSize,canvasSize);
+
+  // draw fruit (glossy circle)
+  const fx = fruit.x * tile + tile/2;
+  const fy = fruit.y * tile + tile/2;
+  const rad = tile*0.4;
+
+  ctx.save();
+  // glossy red fruit
+  let g1 = ctx.createRadialGradient(fx - rad*0.2, fy - rad*0.35, rad*0.1, fx, fy, rad);
+  g1.addColorStop(0, '#fff6');
+  g1.addColorStop(0.15, '#ff7f7f');
+  g1.addColorStop(1, '#a80000');
+  ctx.fillStyle = g1;
+  ctx.beginPath();
+  ctx.arc(fx, fy, rad, 0, Math.PI*2);
+  ctx.fill();
+  ctx.restore();
+
+  // draw snake with gradient skin using chosen color
+  for (let i=snake.length-1;i>=0;i--){
+    const s = snake[i];
+    const cx = s.x*tile + tile/2;
+    const cy = s.y*tile + tile/2;
+
+    // build gradient along each segment from darker to lighter
+    ctx.save();
+    const g = ctx.createLinearGradient(cx - tile/2, cy - tile/2, cx + tile/2, cy + tile/2);
+    // compute two tinted colors from the chosen hex
+    function shade(hex, percent){
+      // hex like #rrggbb
+      const num = parseInt(hex.replace('#',''),16);
+      let r = (num >> 16) & 0xff;
+      let gcol = (num >> 8) & 0xff;
+      let b = num & 0xff;
+      r = Math.min(255, Math.floor(r * (1-percent/100)));
+      gcol = Math.min(255, Math.floor(gcol * (1-percent/100)));
+      b = Math.min(255, Math.floor(b * (1-percent/100)));
+      return `rgb(${r},${gcol},${b})`;
+    }
+    const c1 = shade(skinColor, 40); // darker
+    const c2 = skinColor;           // base
+    const c3 = shade(skinColor, -10); // highlight
+    g.addColorStop(0, c1);
+    g.addColorStop(0.6, c2);
+    g.addColorStop(1, c3);
+
+    ctx.fillStyle = g;
+    // draw rounded square body piece
+    roundedRect(ctx, s.x*tile + 2, s.y*tile + 2, tile - 4, tile - 4, tile*0.25);
+
+    // if head, draw eyes
+    if (i===0){
+      const eyeR = Math.max(1.6, tile*0.06);
+      ctx.fillStyle = '#000';
+      ctx.beginPath();
+      ctx.arc(cx - tile*0.14, cy - tile*0.06, eyeR, 0, Math.PI*2);
+      ctx.fill();
+      ctx.beginPath();
+      ctx.arc(cx + tile*0.14, cy - tile*0.06, eyeR, 0, Math.PI*2);
+      ctx.fill();
+    }
+
+    ctx.restore();
+  }
+
+  // HUD: score
+  ctx.fillStyle = 'rgba(255,255,255,0.92)';
+  ctx.font = `${Math.max(12, tile*0.48)}px Inter, Arial`;
+  ctx.fillText('Score: ' + score, 12, 28);
+}
+
+// game step
+function step(){
+  if (gameOver) return;
+
+  const head = {...snake[0]};
+  const nh = {x: head.x + dir.x, y: head.y + dir.y};
+
+  // collision with wall -> GAME OVER
+  if (nh.x < 0 || nh.x >= size || nh.y < 0 || nh.y >= size){
+    endGame(); return;
+  }
+
+  // collision with self
+  for (let p of snake){
+    if (p.x === nh.x && p.y === nh.y){
+      endGame(); return;
+    }
+  }
+
+  snake.unshift(nh);
+
+  if (nh.x === fruit.x && nh.y === fruit.y){
+    score++;
+    spawnFruit();
+  } else {
+    snake.pop();
+  }
+  render();
+}
+
+// end game
+function endGame(){
+  gameOver = true;
+  clearInterval(intervalId);
+  document.getElementById('game-over-box').style.display = 'flex';
+  document.getElementById('scoreText').textContent = 'Score: ' + score;
+}
+
+// restart
+function restart(fullReset=true){
+  // reset values
+  snake = [{x: Math.floor(size/2), y: Math.floor(size/2)}];
+  dir = {x:0,y:0};
+  score = 0;
+  gameOver = false;
+  spawnFruit();
+  document.getElementById('game-over-box').style.display = 'none';
+  clearInterval(intervalId);
+  intervalId = setInterval(step, tick);
+  render();
+}
+
+/* -------------------------
+   Input handlers
+   ------------------------- */
+
+// keyboard
+document.addEventListener('keydown', (e)=>{
+  if (gameOver) return;
+  if (e.key === 'ArrowUp' && dir.y === 0){ dir.x=0; dir.y=-1 }
+  if (e.key === 'ArrowDown' && dir.y === 0){ dir.x=0; dir.y=1 }
+  if (e.key === 'ArrowLeft' && dir.x === 0){ dir.x=-1; dir.y=0 }
+  if (e.key === 'ArrowRight' && dir.x === 0){ dir.x=1; dir.y=0 }
+});
+
+// touch buttons
+document.getElementById('btn-up').addEventListener('touchstart', (e)=>{ e.preventDefault(); if (dir.y===0) {dir.x=0;dir.y=-1;} });
+document.getElementById('btn-down').addEventListener('touchstart', (e)=>{ e.preventDefault(); if (dir.y===0) {dir.x=0;dir.y=1;} });
+document.getElementById('btn-left').addEventListener('touchstart', (e)=>{ e.preventDefault(); if (dir.x===0) {dir.x=-1;dir.y=0;} });
+document.getElementById('btn-right').addEventListener('touchstart', (e)=>{ e.preventDefault(); if (dir.x===0) {dir.x=1;dir.y=0;} });
+
+// prevent page move on touch
+document.body.addEventListener('touchmove', (e)=>{ e.preventDefault(); }, {passive:false});
+
+// color picker
+const colorInput = document.getElementById('skinColor');
+colorInput.addEventListener('input', (e)=>{
+  skinColor = e.target.value;
+  render();
+});
+document.getElementById('randSkin').addEventListener('click', ()=>{
+  const rand = '#'+Math.floor(Math.random()*16777215).toString(16).padStart(6,'0');
+  colorInput.value = rand;
+  skinColor = rand;
+  render();
+});
+
+// restart buttons
+document.getElementById('restart').addEventListener('click', ()=>{ restart(); });
+document.getElementById('tryAgain').addEventListener('click', ()=>{ restart(); });
+document.getElementById('menuRestart').addEventListener('click', ()=>{ restart(); });
+
+// speed select
+document.getElementById('speed').addEventListener('change',(e)=>{
+  tick = parseInt(e.target.value,10);
+  clearInterval(intervalId);
+  if (!gameOver) intervalId = setInterval(step, tick);
+});
+
+// responsive resize (keeps tile size consistent)
+function recalc(){
+  // keep canvas pixel size same but use CSS scaling handled by container
+  const rect = canvas.getBoundingClientRect();
+  // keep logical size at original (we base tile on canvas.width which is constant)
+  tile = canvasSize / size;
+}
+window.addEventListener('resize', recalc);
+
+/* -------------------------
+   Animation loops
+   ------------------------- */
+function startLoops(){
+  // matrix loop ~60fps
+  function bgLoop(){
+    drawMatrix();
+    requestAnimationFrame(bgLoop);
+  }
+  requestAnimationFrame(bgLoop);
+
+  // game tick
+  clearInterval(intervalId);
+  intervalId = setInterval(step, tick);
+}
+
+/* -------------------------
+   Init
+   ------------------------- */
+recalc();
+spawnFruit();
+render();
+startLoops();
+
+</script>
+</body>
+</html>
